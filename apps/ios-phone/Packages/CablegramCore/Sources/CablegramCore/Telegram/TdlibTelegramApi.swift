@@ -106,6 +106,9 @@ public final class TdlibTelegramApi: TelegramApi, @unchecked Sendable {
     }
 
     public func start(_ parameters: TgParameters) async throws {
+        TelegramProxies.shared.attach(self)
+        // A blocked network never connects without it, so the saved proxy goes in before the parameters.
+        try? await useProxy(TelegramProxies.shared.active)
         try await call("setTdlibParameters", [
             "use_test_dc": parameters.useTestDc, "database_directory": parameters.databaseDirectory, "files_directory": parameters.filesDirectory,
             "database_encryption_key": parameters.databaseKey.base64EncodedString(), "use_file_database": true, "use_chat_info_database": true,
@@ -123,7 +126,38 @@ public final class TdlibTelegramApi: TelegramApi, @unchecked Sendable {
     public func confirmQrLogin(_ link: String) async throws { try await call("confirmQrCodeAuthentication", ["link": link]) }
     public func logOut() async throws { try await call("logOut") }
 
+    public func useProxy(_ proxy: TelegramProxy?) async throws {
+        let wanted = proxy.flatMap { $0.enabled ? Self.tdProxy($0) : nil }
+        let existing = try await call("getProxies").objects("proxies")
+        if wanted == nil && existing.isEmpty { return }
+        if let wanted, existing.count == 1, existing[0].bool("is_enabled"), let current = existing[0].object("proxy"), Self.same(current, wanted) { return }
+        for added in existing { try await call("removeProxy", ["proxy_id": added.int("id")]) }
+        if let wanted { try await call("addProxy", ["proxy": wanted, "enable": true, "comment": ""]) }
+    }
+
+    public func pingProxy(_ proxy: TelegramProxy) async throws -> Int64 {
+        let seconds = try await call("pingProxy", ["proxy": Self.tdProxy(proxy)])
+        return Int64(((seconds.fields["seconds"] as? NSNumber)?.doubleValue ?? 0) * 1000)
+    }
+
+    static func tdProxy(_ proxy: TelegramProxy) -> [String: Any] {
+        let type: [String: Any] = switch proxy.type {
+        case .mtproto: ["@type": "proxyTypeMtproto", "secret": proxy.secret.trimmingCharacters(in: .whitespaces)]
+        case .socks5: ["@type": "proxyTypeSocks5", "username": proxy.username, "password": proxy.password]
+        case .http: ["@type": "proxyTypeHttp", "username": proxy.username, "password": proxy.password, "http_only": false]
+        }
+        return ["@type": "proxy", "server": proxy.server.trimmingCharacters(in: .whitespaces), "port": proxy.port, "type": type]
+    }
+
+    private static func same(_ current: TdObject, _ wanted: [String: Any]) -> Bool {
+        let type = current.object("type"), want = wanted["type"] as? [String: Any] ?? [:]
+        return current.string("server") == wanted["server"] as? String && current.int("port") == wanted["port"] as? Int
+            && type?.type == want["@type"] as? String && type?.string("secret") == (want["secret"] as? String ?? "")
+            && type?.string("username") == (want["username"] as? String ?? "") && type?.string("password") == (want["password"] as? String ?? "")
+    }
+
     public func close() async {
+        TelegramProxies.shared.detach(self)
         let td = self.td
         // Subscribe before asking, so the Closed update can't be missed; the whole exchange (including the request) gets 10 s.
         _ = try? await withTimeout(seconds: 10) { () -> Bool in
