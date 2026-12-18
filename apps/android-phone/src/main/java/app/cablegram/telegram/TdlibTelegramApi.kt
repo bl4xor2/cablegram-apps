@@ -117,9 +117,6 @@ class TdlibTelegramApi(private val client: TdlClient = TdlClient.create()) : Tel
         .map { TgDeletedMessages(it.chatId, it.messageIds) }
 
     override suspend fun start(parameters: TgParameters) {
-        TelegramProxies.attach(this)
-        // A blocked network never connects without it, so the saved proxy goes in before the parameters.
-        runCatching { useProxy(TelegramProxies.active) }
         client.setTdlibParameters(
             false,
             parameters.databaseDirectory,
@@ -133,6 +130,10 @@ class TdlibTelegramApi(private val client: TdlClient = TdlClient.create()) : Tel
             parameters.systemVersion,
             parameters.applicationVersion,
         ).ok()
+        // Only now: TDLib may hold other requests until it has its parameters, and waiting on one here would keep Telegram from ever
+        // starting. TDLib connects lazily and reconnects when a proxy is added, so a blocked network still gets through on the proxy.
+        TelegramProxies.attach(this)
+        withTimeoutOrNull(PROXY_TIMEOUT_MS) { runCatching { useProxy(TelegramProxies.active) } }
     }
 
     override suspend fun requestQrLogin() { client.requestQrCodeAuthentication(LongArray(0)).ok() }
@@ -152,7 +153,8 @@ class TdlibTelegramApi(private val client: TdlClient = TdlClient.create()) : Tel
     }
 
     override suspend fun pingProxy(proxy: TelegramProxy): Long =
-        (client.pingProxy(toTdProxy(proxy)).ok().seconds * 1000).toLong()
+        withTimeoutOrNull(PROXY_TIMEOUT_MS) { (client.pingProxy(toTdProxy(proxy)).ok().seconds * 1000).toLong() }
+            ?: throw IllegalStateException("no answer through the proxy")
 
     override suspend fun close() {
         TelegramProxies.detach(this)
@@ -479,6 +481,7 @@ class TdlibTelegramApi(private val client: TdlClient = TdlClient.create()) : Tel
         const val UPLOAD_LIMIT = 2000L * 1024 * 1024
         const val PREMIUM_UPLOAD_LIMIT = 4000L * 1024 * 1024
         const val CLOSE_TIMEOUT_MS = 10_000L
+        const val PROXY_TIMEOUT_MS = 10_000L
 
         fun toTdProxy(proxy: TelegramProxy) = Proxy(
             proxy.server.trim(),

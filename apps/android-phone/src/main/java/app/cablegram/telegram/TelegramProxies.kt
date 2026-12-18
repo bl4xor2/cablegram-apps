@@ -11,6 +11,10 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,8 +22,8 @@ import kotlinx.coroutines.flow.asStateFlow
 // Shared by apps/android-phone and apps/android-tv (issue #242). Keep both copies identical.
 
 /**
- * The device's Telegram proxy, and every Telegram client that should use it. A client attaches when it starts
- * ([TdlibTelegramApi.start]) and gets the saved proxy before it first connects; a change reaches the open ones at once.
+ * The device's Telegram proxy, and every Telegram client that should use it. A client attaches once TDLib has its parameters
+ * ([TdlibTelegramApi.start]) and gets the saved proxy then; a change reaches the open ones at once.
  */
 object TelegramProxies {
     private val _saved = MutableStateFlow<TelegramProxy?>(null)
@@ -50,20 +54,25 @@ object TelegramProxies {
     private suspend fun applyToAll(): Throwable? {
         val open = synchronized(clients) { clients.toList() }
         var failure: Throwable? = null
-        for (api in open) runCatching { api.useProxy(active) }.onFailure { if (failure == null) failure = it }
+        for (api in open) {
+            runCatching { withTimeout(PING_TIMEOUT_MS) { api.useProxy(active) } }.onFailure { if (failure == null) failure = it }
+        }
         return failure
     }
 
     /**
-     * How long Telegram takes to answer through [proxy], in milliseconds. Uses an open client, or [newClient] (closed
-     * afterwards) when none is: TDLib can ping before it is set up.
+     * How long Telegram takes to answer through [proxy], in milliseconds. A running client asks TDLib, which also checks an MTProto proxy
+     * end to end; with none, [ProxyProbe] asks the proxy itself. Fails after [PING_TIMEOUT_MS] rather than waiting forever.
      */
-    suspend fun ping(proxy: TelegramProxy, newClient: () -> TelegramApi): Result<Long> = runCatching {
+    suspend fun ping(proxy: TelegramProxy): Result<Long> = runCatching {
         val open = synchronized(clients) { clients.firstOrNull() }
-        if (open != null) return@runCatching open.pingProxy(proxy)
-        val temporary = newClient()
-        try { temporary.pingProxy(proxy) } finally { runCatching { temporary.close() } }
+        withTimeout(PING_TIMEOUT_MS) {
+            if (open != null) open.pingProxy(proxy)
+            else withContext(Dispatchers.IO) { runInterruptible { ProxyProbe.probe(proxy, timeoutMs = (PING_TIMEOUT_MS - 1_000).toInt()) } }
+        }
     }
+
+    const val PING_TIMEOUT_MS = 15_000L
 }
 
 /** The saved proxy, encrypted with an Android Keystore key: a backup or a plain read of the preferences doesn't reveal it. */

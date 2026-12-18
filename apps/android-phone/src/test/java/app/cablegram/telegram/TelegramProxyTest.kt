@@ -94,11 +94,46 @@ class TelegramProxiesTest {
     }
 
     @Test
-    fun `a ping without an open client uses a temporary one and closes it`() = kotlinx.coroutines.runBlocking {
-        val temporary = FakeTelegramApi().apply { pingMillis = 87 }
-        val result = TelegramProxies.ping(TelegramProxy(TelegramProxy.Type.SOCKS5, "s", 1)) { temporary }
-        assertEquals(87L, result.getOrNull())
-        assertEquals(true, temporary.calls.contains("close"))
+    fun `a ping goes through a running client when there is one`() = kotlinx.coroutines.runBlocking {
+        val open = FakeTelegramApi().apply { pingMillis = 87 }
+        TelegramProxies.attach(open)
+        try {
+            assertEquals(87L, TelegramProxies.ping(TelegramProxy(TelegramProxy.Type.SOCKS5, "s", 1)).getOrNull())
+        } finally { TelegramProxies.detach(open) }
+    }
+
+    @Test
+    fun `without a client, a SOCKS5 proxy is asked to reach Telegram itself`() {
+        java.net.ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress()).use { server ->
+            val asked = java.util.concurrent.CompletableFuture<String>()
+            Thread {
+                server.accept().use { s ->
+                    val input = java.io.DataInputStream(s.getInputStream())
+                    val out = s.getOutputStream()
+                    input.readFully(ByteArray(3)); out.write(byteArrayOf(5, 0))
+                    val head = ByteArray(5).also(input::readFully)
+                    val host = String(ByteArray(head[4].toInt()).also(input::readFully))
+                    val port = input.readUnsignedShort()
+                    asked.complete("$host:$port")
+                    out.write(byteArrayOf(5, 0, 0, 1, 0, 0, 0, 0, 0, 0)); out.flush()
+                }
+            }.start()
+            val ms = ProxyProbe.probe(TelegramProxy(TelegramProxy.Type.SOCKS5, "127.0.0.1", server.localPort), timeoutMs = 3_000)
+            assertEquals("${ProxyProbe.TELEGRAM_DC}:${ProxyProbe.TELEGRAM_PORT}", asked.get())
+            assertEquals(true, ms >= 0)
+        }
+    }
+
+    @Test
+    fun `a proxy that refuses Telegram fails the test, and so does one that isn't there`() {
+        java.net.ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress()).use { server ->
+            Thread {
+                server.accept().use { s -> s.getInputStream().read(ByteArray(512)); s.getOutputStream().write("HTTP/1.1 403 Forbidden\r\n\r\n".toByteArray()) }
+            }.start()
+            assertEquals(true, runCatching { ProxyProbe.probe(TelegramProxy(TelegramProxy.Type.HTTP, "127.0.0.1", server.localPort), timeoutMs = 3_000) }.isFailure)
+        }
+        val closed = java.net.ServerSocket(0).use { it.localPort }
+        assertEquals(true, kotlinx.coroutines.runBlocking { TelegramProxies.ping(TelegramProxy(TelegramProxy.Type.MTPROTO, "127.0.0.1", closed, secret = "a".repeat(32))) }.isFailure)
     }
 }
 

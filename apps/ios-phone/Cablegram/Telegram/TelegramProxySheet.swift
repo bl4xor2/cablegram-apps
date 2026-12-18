@@ -103,7 +103,8 @@ private struct ProxyEditor: View {
 
     var body: some View {
         let problem = showProblems ? draft.problem : nil
-        SectionCard(title: L("proxy_title")) {
+        // No card title: the screen's own heading already says "Telegram proxy".
+        VStack(alignment: .leading, spacing: 12) {
             Button {
                 if let proxy = UIPasteboard.general.string.flatMap(TelegramProxy.fromLink) { fill(proxy) } else { note = L("proxy_no_link") }
             } label: { Text(key: "proxy_paste_link") }
@@ -136,6 +137,8 @@ private struct ProxyEditor: View {
                 .buttonStyle(PrimaryButtonStyle()).accessibilityIdentifier("telegram_proxy_save")
             if let onCancel { Button(action: onCancel) { Text(key: "proxy_cancel") }.buttonStyle(AccentTextButtonStyle()) }
         }
+        .padding(18)
+        .background(Color.phonePanel, in: RoundedRectangle(cornerRadius: 20))
         .onAppear {
             guard !loaded else { return }
             loaded = true
@@ -157,7 +160,7 @@ private struct ProxyTestRow: View {
                 result = nil
                 let proxy = proxy
                 Task {
-                    let ms = try? await TelegramProxies.shared.ping(proxy) { TdlibTelegramApi(transport: TDLibJsonTransport()) }
+                    let ms = try? await TelegramProxies.shared.ping(proxy)
                     result = .some(ms)
                     testing = false
                 }

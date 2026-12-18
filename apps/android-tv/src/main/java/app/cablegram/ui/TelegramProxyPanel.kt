@@ -65,7 +65,6 @@ import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.Text
 import app.cablegram.R
 import app.cablegram.TvProxyRequests
-import app.cablegram.telegram.TdlibTelegramApi
 import app.cablegram.telegram.TelegramProxies
 import app.cablegram.telegram.TelegramProxy
 import kotlinx.coroutines.launch
@@ -168,7 +167,7 @@ private fun ProxyTestRow(proxy: TelegramProxy) {
             onClick = {
                 testing = true
                 result = null
-                scope.launch { result = TelegramProxies.ping(proxy) { TdlibTelegramApi() }; testing = false }
+                scope.launch { result = TelegramProxies.ping(proxy); testing = false }
             },
             enabled = !testing,
             colors = ButtonDefaults.colors(containerColor = PanelRaised),
@@ -219,6 +218,9 @@ private fun ProxyEditor(start: TelegramProxy, onDone: () -> Unit) {
     var editing by remember { mutableStateOf<ProxyField?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
+    // Back from a field, the remote is on that field's row again, not on the first one.
+    var lastField by remember { mutableStateOf<ProxyField?>(null) }
+    var lastRow by remember { mutableStateOf("link") }
     val field = editing
     if (field != null) {
         ProxyFieldInput(
@@ -241,31 +243,41 @@ private fun ProxyEditor(start: TelegramProxy, onDone: () -> Unit) {
                     ProxyField.USERNAME -> draft = draft.copy(username = text)
                     ProxyField.PASSWORD -> draft = draft.copy(password = text)
                 }
+                lastField = field
                 editing = null
             },
-            onCancel = { editing = null },
+            onCancel = { lastField = field; editing = null },
         )
         return
     }
     BackHandler(onBack = onDone)
-    val firstFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { withFrameNanos { }; runCatching { firstFocus.requestFocus() } }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val rows = remember { mapOf("link" to FocusRequester(), "type" to FocusRequester(), "server" to FocusRequester(), "port" to FocusRequester(), "secret" to FocusRequester(), "username" to FocusRequester(), "password" to FocusRequester()) }
+    val firstFocus = rows.getValue("link")
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        val row = when (lastField) {
+            ProxyField.SERVER -> "server"; ProxyField.PORT -> "port"; ProxyField.SECRET -> "secret"
+            ProxyField.USERNAME -> "username"; ProxyField.PASSWORD -> "password"; else -> lastRow
+        }
+        runCatching { rows.getValue(row).requestFocus() }.onFailure { runCatching { firstFocus.requestFocus() } }
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(ui.getString(R.string.proxy_title), color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
         Text(ui.getString(R.string.proxy_tv_link_hint), color = Muted, fontSize = 15.sp, lineHeight = 22.sp, modifier = Modifier.widthIn(max = 820.dp))
         error?.let { Text(it, color = Coral, fontSize = 15.sp) }
-        FieldRow(ui.getString(R.string.proxy_type_link), "", Modifier.focusRequester(firstFocus)) { editing = ProxyField.LINK }
-        FieldRow(ui.getString(R.string.proxy_type), typeLabel(ui, draft.type)) {
+        FieldRow(ui.getString(R.string.proxy_type_link), "", Modifier.focusRequester(firstFocus)) { lastRow = "link"; editing = ProxyField.LINK }
+        FieldRow(ui.getString(R.string.proxy_type), typeLabel(ui, draft.type), Modifier.focusRequester(rows.getValue("type"))) {
+            lastRow = "type"
             val types = TelegramProxy.Type.entries
             draft = draft.copy(type = types[(types.indexOf(draft.type) + 1) % types.size])
         }
-        FieldRow(ui.getString(R.string.proxy_server), draft.server) { editing = ProxyField.SERVER }
-        FieldRow(ui.getString(R.string.proxy_port), draft.port.takeIf { it > 0 }?.toString().orEmpty()) { editing = ProxyField.PORT }
+        FieldRow(ui.getString(R.string.proxy_server), draft.server, Modifier.focusRequester(rows.getValue("server"))) { editing = ProxyField.SERVER }
+        FieldRow(ui.getString(R.string.proxy_port), draft.port.takeIf { it > 0 }?.toString().orEmpty(), Modifier.focusRequester(rows.getValue("port"))) { editing = ProxyField.PORT }
         if (draft.type == TelegramProxy.Type.MTPROTO) {
-            FieldRow(ui.getString(R.string.proxy_secret), masked(draft.secret)) { editing = ProxyField.SECRET }
+            FieldRow(ui.getString(R.string.proxy_secret), masked(draft.secret), Modifier.focusRequester(rows.getValue("secret"))) { editing = ProxyField.SECRET }
         } else {
-            FieldRow(ui.getString(R.string.proxy_username), draft.username) { editing = ProxyField.USERNAME }
-            FieldRow(ui.getString(R.string.proxy_password), masked(draft.password)) { editing = ProxyField.PASSWORD }
+            FieldRow(ui.getString(R.string.proxy_username), draft.username, Modifier.focusRequester(rows.getValue("username"))) { editing = ProxyField.USERNAME }
+            FieldRow(ui.getString(R.string.proxy_password), masked(draft.password), Modifier.focusRequester(rows.getValue("password"))) { editing = ProxyField.PASSWORD }
         }
         draft.problem?.let { problem ->
             if (draft.server.isNotEmpty()) Text(problemText(ui, problem), color = Warning, fontSize = 14.sp)
@@ -294,8 +306,9 @@ private fun ProxyEditor(start: TelegramProxy, onDone: () -> Unit) {
 private fun FieldRow(label: String, value: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Button(onClick = onClick, modifier = modifier.widthIn(min = 560.dp), colors = ButtonDefaults.colors(containerColor = PanelRaised)) {
         Row(Modifier.width(560.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, color = Paper, fontSize = 17.sp, modifier = Modifier.width(220.dp))
-            Text(value.ifEmpty { "—" }, color = if (value.isEmpty()) Slate else Cyan, fontSize = 17.sp, maxLines = 1)
+            // The button's own content colour, which turns dark on the white focused button.
+            Text(label, fontSize = 17.sp, modifier = Modifier.width(220.dp))
+            Text(value.ifEmpty { "—" }, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
     }
 }
@@ -366,7 +379,7 @@ internal fun ReceivedProxyDialog() {
     val scope = rememberCoroutineScope()
     Dialog(onDismissRequest = { TvProxyRequests.received = null }) {
         Column(Modifier.width(600.dp).clip(RoundedCornerShape(22.dp)).background(Panel).padding(32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(ui.getString(R.string.proxy_received_title), color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Text(ui.getString(R.string.proxy_received_title), color = Color.White, fontSize = 28.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold)
             Text(ui.getString(R.string.proxy_received_body, proxy.address), color = Muted, fontSize = 17.sp, lineHeight = 25.sp)
             Spacer(Modifier.height(12.dp))
             val cancelFocus = remember { FocusRequester() }

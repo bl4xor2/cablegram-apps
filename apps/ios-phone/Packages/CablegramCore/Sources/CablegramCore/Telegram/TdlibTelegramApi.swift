@@ -106,9 +106,6 @@ public final class TdlibTelegramApi: TelegramApi, @unchecked Sendable {
     }
 
     public func start(_ parameters: TgParameters) async throws {
-        TelegramProxies.shared.attach(self)
-        // A blocked network never connects without it, so the saved proxy goes in before the parameters.
-        try? await useProxy(TelegramProxies.shared.active)
         try await call("setTdlibParameters", [
             "use_test_dc": parameters.useTestDc, "database_directory": parameters.databaseDirectory, "files_directory": parameters.filesDirectory,
             "database_encryption_key": parameters.databaseKey.base64EncodedString(), "use_file_database": true, "use_chat_info_database": true,
@@ -116,6 +113,11 @@ public final class TdlibTelegramApi: TelegramApi, @unchecked Sendable {
             "system_language_code": "en", "device_model": parameters.deviceModel, "system_version": parameters.systemVersion,
             "application_version": parameters.applicationVersion,
         ])
+        // Only now: TDLib may hold other requests until it has its parameters, and waiting on one here would keep Telegram from ever
+        // starting. TDLib connects lazily and reconnects when a proxy is added, so a blocked network still gets through on the proxy.
+        TelegramProxies.shared.attach(self)
+        let active = TelegramProxies.shared.active
+        _ = try? await withTimeout(seconds: 10) { try await self.useProxy(active) }
     }
 
     public func requestQrLogin() async throws { try await call("requestQrCodeAuthentication", ["other_user_ids": [Int64]()]) }
@@ -136,7 +138,7 @@ public final class TdlibTelegramApi: TelegramApi, @unchecked Sendable {
     }
 
     public func pingProxy(_ proxy: TelegramProxy) async throws -> Int64 {
-        let seconds = try await call("pingProxy", ["proxy": Self.tdProxy(proxy)])
+        let seconds = try await withTimeout(seconds: 10) { try await self.call("pingProxy", ["proxy": Self.tdProxy(proxy)]) }
         return Int64(((seconds.fields["seconds"] as? NSNumber)?.doubleValue ?? 0) * 1000)
     }
 

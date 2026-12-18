@@ -105,11 +105,19 @@ import Testing
         #expect(store.read("telegram_proxy") == nil)
     }
 
-    @Test func aPingWithoutAnOpenClientUsesATemporaryOneAndClosesIt() async throws {
-        let temporary = FakeTelegramApi()
-        temporary.pingMillis = 87
-        #expect(try await TelegramProxies().ping(TelegramProxy(type: .socks5, server: "s", port: 1)) { temporary } == 87)
-        #expect(temporary.calls.contains("close"))
+    @Test func aPingGoesThroughARunningClient() async throws {
+        let proxies = TelegramProxies()
+        let open = FakeTelegramApi()
+        open.pingMillis = 87
+        proxies.attach(open)
+        #expect(try await proxies.ping(TelegramProxy(type: .socks5, server: "s", port: 1)) == 87)
+    }
+
+    @Test func withoutAClientAProxyThatIsNotThereFailsInsteadOfWaiting() async {
+        // Port 9 on loopback: nothing listens there.
+        await #expect(throws: (any Error).self) {
+            try await TelegramProxies().ping(TelegramProxy(type: .socks5, server: "127.0.0.1", port: 9))
+        }
     }
 
     @Test func tdlibGetsTheProxyAsItsSchemaNamesIt() async throws {

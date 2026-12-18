@@ -91,7 +91,7 @@ public struct TelegramProxy: Codable, Equatable, Sendable {
 }
 
 /// The device's Telegram proxy, and the Telegram clients that should use it. A client attaches when it starts and gets the saved
-/// proxy before it first connects; a change reaches the open ones at once. Port of Android `TelegramProxies`.
+/// proxy once TDLib has its parameters; a change reaches the open ones at once. Port of Android `TelegramProxies`.
 public final class TelegramProxies: @unchecked Sendable {
     public static let shared = TelegramProxies()
 
@@ -139,7 +139,7 @@ public final class TelegramProxies: @unchecked Sendable {
         let wanted = proxy.flatMap { $0.enabled ? $0 : nil }
         var failure: Error?
         for api in openClients() {
-            do { try await api.useProxy(wanted) } catch { if failure == nil { failure = error } }
+            do { try await withTimeout(seconds: Self.pingTimeout) { try await api.useProxy(wanted) } } catch { if failure == nil { failure = error } }
         }
         return failure
     }
@@ -154,20 +154,17 @@ public final class TelegramProxies: @unchecked Sendable {
         }
     }
 
-    /// How long Telegram takes to answer through `proxy`, in milliseconds. Uses an open client, or `newClient` (closed afterwards)
-    /// when none is: TDLib can ping before it is set up.
-    public func ping(_ proxy: TelegramProxy, newClient: @Sendable () -> TelegramApi) async throws -> Int64 {
-        if let open = openClients().first { return try await open.pingProxy(proxy) }
-        let temporary = newClient()
-        do {
-            let ms = try await temporary.pingProxy(proxy)
-            await temporary.close()
-            return ms
-        } catch {
-            await temporary.close()
-            throw error
+    /// How long Telegram takes to answer through `proxy`, in milliseconds. A running client asks TDLib, which also checks an MTProto
+    /// proxy end to end; with none, `ProxyProbe` asks the proxy itself. Fails after `pingTimeout` seconds rather than waiting forever.
+    public func ping(_ proxy: TelegramProxy) async throws -> Int64 {
+        if let open = openClients().first {
+            let api = open as any TelegramApi
+            return try await withTimeout(seconds: Self.pingTimeout) { try await api.pingProxy(proxy) }
         }
+        return try await ProxyProbe.probe(proxy, timeout: Self.pingTimeout - 1)
     }
+
+    public static let pingTimeout: Double = 15
 }
 
 /// Moving a proxy from the phone to the owner's TV without the control plane being able to read it. Port of Android `ProxyTransfer`:

@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,7 +45,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import app.cablegram.telegram.ProxyTransfer
-import app.cablegram.telegram.TdlibTelegramApi
 import app.cablegram.telegram.TelegramProxies
 import app.cablegram.telegram.TelegramProxy
 import kotlinx.coroutines.launch
@@ -62,7 +63,7 @@ internal fun TelegramProxyScreen(viewModel: PhoneViewModel, prefill: TelegramPro
     var editing by remember(saved, prefill) { mutableStateOf(prefill != null || saved == null) }
     var sending by remember { mutableStateOf(false) }
     Column(
-        Modifier.fillMaxSize().background(VlcBlack).verticalScroll(rememberScrollState()).padding(20.dp).maestro("telegram_proxy_screen"),
+        Modifier.fillMaxSize().background(VlcBlack).systemBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(20.dp).maestro("telegram_proxy_screen"),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         TextButton(onClick = onBack) { Text(stringResource(R.string.ui_close_7d9eb7), color = VlcOrange) }
@@ -128,7 +129,11 @@ private fun ProxyEditor(start: TelegramProxy?, onSaved: () -> Unit, onCancel: ((
         type = proxy.type; server = proxy.server; port = proxy.port.toString(); secret = proxy.secret; username = proxy.username; password = proxy.password
         note = null
     }
-    SectionCard(stringResource(R.string.proxy_title)) {
+    // No card title: the screen's own heading already says "Telegram proxy".
+    Column(
+        Modifier.fillMaxWidth().background(VlcPanel, RoundedCornerShape(20.dp)).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
         OutlinedButton(
             onClick = {
                 val text = (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip
@@ -202,7 +207,7 @@ private fun ProxyTest(proxy: TelegramProxy) {
                 testing = true
                 result = null
                 scope.launch {
-                    result = TelegramProxies.ping(proxy) { TdlibTelegramApi() }
+                    result = TelegramProxies.ping(proxy)
                     testing = false
                 }
             },
