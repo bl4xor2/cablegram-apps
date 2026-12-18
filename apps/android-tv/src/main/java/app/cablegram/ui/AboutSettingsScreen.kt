@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
@@ -301,6 +302,11 @@ private fun TelegramSettingsSection(
         }
     }
     Text("Telegram", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+    // Issue #242: for networks where Telegram is blocked.
+    val proxy = app.cablegram.telegram.TelegramProxies.saved.collectAsState().value
+    Button(onClick = { app.cablegram.TvProxyRequests.panelOpen = true }, colors = ButtonDefaults.colors(containerColor = PanelRaised)) {
+        Text(proxy?.takeIf { it.enabled }?.let { ui.getString(R.string.proxy_via, it.address) } ?: ui.getString(R.string.proxy_title))
+    }
     Text(ui.getString(R.string.ui_cablegram_is_an_unofficial_app_not_made_or_endorsed_by_5de578), color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
     when (status) {
         app.cablegram.TvTelegramStatus.Connecting -> Text(ui.getString(R.string.ui_connecting_to_telegram_06a2ff), color = Muted, fontSize = 14.sp)
