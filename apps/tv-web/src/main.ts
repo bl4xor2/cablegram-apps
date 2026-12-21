@@ -25,7 +25,7 @@ import type { ByteSource } from "tv-media";
 import type { TelegramRef } from "./telegram-identity";
 import { checkCode, clearSession, moveSession, newTvKeys, openSealed, saveSession, savedSession, takeAllSessions, takeSession } from "./telegram-link";
 import { DiscoveryController, DiscoveryStore } from "./telegram-discovery";
-import { formatFloodWaitMinutes, mapTelegramError, runQrSignInLoop, verifyTelegramUserIdMatch } from "./telegram-standalone";
+import { NO_PROXY_NOTE, formatFloodWaitMinutes, mapTelegramError, runQrSignInLoop, verifyTelegramUserIdMatch } from "./telegram-standalone";
 import { renderTelegramSection } from "./telegram-section";
 import type { EngineHandle } from "./engine-adapter";
 import { cueText, parseVtt, saveChoice, savedChoice, startWithSmart } from "./subtitles";
@@ -33,7 +33,7 @@ import type { Cue, SmartSubtitle } from "./subtitles";
 import * as store from "./session";
 import { startLive } from "./live";
 import type { Live, LiveChange } from "./live";
-import { createPlaybackReporter } from "./playback-reporter";
+import { createPlaybackReporter, PLAYBACK_REFRESH_MS } from "./playback-reporter";
 import type { Account } from "./session";
 import type { DeviceSession, Playback, Profile, SwitchRequest, Title } from "./types";
 
@@ -368,6 +368,7 @@ async function telegramQrSignInScreen(
       brandMark(),
       h("div", "screen-title", "Sign in with Telegram"),
       statusEl,
+      h("div", "settings-text small", NO_PROXY_NOTE),
       h("div", "row-buttons", undefined, [
         button("Use phone number instead", () => {
           cancelled = true;
@@ -392,7 +393,7 @@ async function telegramQrSignInScreen(
       ? formatFloodWaitMinutes(mapped.floodSeconds)
       : String((e as Error)?.message ?? "").includes("QR_EXPIRED_5M")
         ? "QR code expired. Try again."
-        : "Telegram sign-in failed.";
+        : `Telegram sign-in failed. ${NO_PROXY_NOTE}`;
     void backend.disconnect();
     errorScreen("Sign in with Telegram", msg, [
       button("Try again", () => pair(canCancel), "raised", true),
@@ -982,6 +983,8 @@ function ensureLive(account: Account) {
   stopLive();
   liveSession = account.sessionId;
   const token = account.token;
+  // Nothing plays when the TV starts taking commands: replace whatever "paused" the server kept from before.
+  if (!playerOnShow()) playbackReporter.stopped();
   live = startLive({
     ticket: () => api.socketTicket(token),
     socketUrl: (ticket) => api.socketUrl(ticket),
@@ -2331,6 +2334,8 @@ function playerScreen(t: Title, p: Profile, url: string, startAt?: number, attem
   show([wrap], null);
   // After show(): it clears the timers of the screen it replaces.
   every(200, drawSubtitle);
+  // Keeps the server's report fresh while the title is open, paused included (#249).
+  every(PLAYBACK_REFRESH_MS, () => { if (!document.hidden) playbackReporter.refresh(); });
   const originId = t.sources.find((s) => s.originIdentity)?.originIdentity ?? null;
   const currentVolume = () => (video.muted ? undefined : Math.round(Math.max(0, Math.min(1, video.volume)) * 100));
   const onPageHide = () => playbackReporter.stopped();
