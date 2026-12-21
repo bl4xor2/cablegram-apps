@@ -12,6 +12,7 @@ import {
   allGenres, allTitles, buildShelves, displayTitle, entryBackdrop, entryHint, entryIds, entryInMyList, entryMetadata, entryOverview,
   entryProgress, entryRemaining, entrySourceBadge, entryUnavailable, episodeBadge, episodeCaption, metadataParts, monogram, nextEpisode,
   placeholderColors, privateThumbnail, progressFraction, remainingLabel, seasonSummary, showTitle, sourceBadge, TITLES_SORT_LABEL, TITLES_SORTS, toEntries,
+  settled,
 } from "./library";
 import type { Entry, LibraryType, Show, TitlesSort } from "./library";
 import { focusEl, focusFirst, keyFromEvent, moveFocus, registerPlatformKeys } from "./nav";
@@ -2262,6 +2263,9 @@ async function telegramHousekeeping() {
   } catch { /* try again the next time the library opens */ }
 }
 
+/** How long Back waits for the last progress save before showing the library again. */
+const EXIT_SAVE_WAIT_MS = 3_000;
+
 /** How often a refused relay slot is retried before the player gives up (the browser's own extra range request often holds it briefly). */
 const SLOT_RETRIES = 4;
 
@@ -2273,7 +2277,10 @@ function playerScreen(t: Title, p: Profile, url: string, startAt?: number, attem
   const resumeAt = startAt ?? t.resumeSeconds;
   // The engine starts at the resume point itself; plain <video> seeks once its metadata is in.
   const engineStart = resumeAt && (!t.durationSeconds || resumeAt < t.durationSeconds - 10) ? resumeAt : 0;
-  const back = () => { void loadLibrary(); };
+  // The library is fetched again once the last progress save is in (or after 3 s): fetched alongside it, the catalog
+  // could still hold the old resume point, and nothing refetches it while the live connection is up (#254).
+  let exitSave: Promise<void> = Promise.resolve();
+  const back = () => { void settled(exitSave, EXIT_SAVE_WAIT_MS).then(() => loadLibrary()); };
 
   let hud: HudState = { ...initialHud };
   let started = false;
@@ -2546,7 +2553,7 @@ function playerScreen(t: Title, p: Profile, url: string, startAt?: number, attem
     if (exited) return;
     exited = true;
     playbackReporter.stopped();
-    void save("stopped");
+    exitSave = save("stopped");
     if (engine) engine.destroy();
     else {
       video.removeAttribute("src");

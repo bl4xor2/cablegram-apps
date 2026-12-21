@@ -254,3 +254,10 @@ export function allTitles(videos: Title[], type: "all" | "movie" | "tv", sort: T
     return primary || cmp(lower(a), lower(b)) || cmp(a.id, b.id);
   });
 }
+
+/** Resolves when `work` ends, however it ends, or after `ms`, whichever comes first. */
+export const settled = (work: Promise<unknown>, ms: number): Promise<void> =>
+  new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    work.then(() => { clearTimeout(timer); resolve(); }, () => { clearTimeout(timer); resolve(); });
+  });
