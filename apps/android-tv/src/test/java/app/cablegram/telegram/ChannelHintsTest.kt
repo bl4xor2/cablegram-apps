@@ -102,4 +102,11 @@ class ChannelHintsTest {
     fun `a card without a TMDB reference sends nothing`() {
         assertEquals(emptyList<TgTmdbHint>(), ChannelHints.from(note("Heat (1995)\nvideo_id: #$hollywood\nYear: 1995"), setOf(hollywood)))
     }
+
+    @Test
+    fun `a photo post with the reference is the title's poster`() {
+        val photo = TgMessage(chat, 77, null, posted, photo = true)
+        assertEquals(listOf(77L), ChannelHints.from(photo, setOf(hollywood)).map { it.posterMessageId })
+        assertEquals(listOf<Long?>(null), ChannelHints.from(note(posted), setOf(hollywood)).map { it.posterMessageId })
+    }
 }

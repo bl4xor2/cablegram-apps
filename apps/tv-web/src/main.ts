@@ -1,7 +1,7 @@
 import "./abort-polyfill"; // first, before anything creates an AbortController
 import "./style.css";
 import { keepFitted } from "./fit-window";
-import { ApiError, createApi, preflight, relayMessage } from "./api";
+import { ApiError, createApi, preflight, relayMessage, relayUrl, servingPhone, withChannelPosters } from "./api";
 import { API_BASE, LOADING_CLIP_URL, WEB_APP_BASE } from "./config";
 import {
   ASPECTS, AUTO_HIDE_MS, formatSpeed, formatTime, hideControls, initialHud, menuOpen, menuOptions, reduceHud, SCRUB_COMMIT_MS,
@@ -1025,7 +1025,8 @@ async function refreshQuietly() {
   if (refreshing) { refreshAgain = true; return; }
   refreshing = true;
   try {
-    const next = await api.catalog(entry.profile.id);
+    // The same ticket gives the same poster URLs, so an unchanged catalog still compares equal.
+    const next = await channelPosters(await api.catalog(entry.profile.id), entry.account);
     if (current !== entry || playerOnShow()) return;
     if (JSON.stringify(next) !== JSON.stringify(videos)) {
       videos = next;
@@ -1130,12 +1131,34 @@ interface LibraryState {
 let libraryState: LibraryState = { rail: "home", type: "all", genre: null, show: null, focusId: null };
 let videos: Title[] = [];
 
+/** #245: one relay ticket for channel posters, per account and phone (the server's last 6 hours). */
+let posterTicket: { sessionId: string; phoneId: string; ticket: string; at: number } | undefined;
+const POSTER_TICKET_MS = 5 * 3600_000;
+
+/** Library channel photos come from the phone through the relay; anything going wrong leaves the catalog posters. */
+async function channelPosters(list: Title[], account: Account): Promise<Title[]> {
+  if (!list.some((t) => t.channelPosterMessageId != null)) return list;
+  try {
+    if (!(await api.server()).features.relay) return list;
+    const telegram = list.flatMap((t) => t.sources).find((s) => s.kind === "telegram" && !!s.servingDeviceId);
+    const phone = servingPhone(await api.devices(), telegram?.servingDeviceId);
+    if (!phone) return list;
+    if (!posterTicket || posterTicket.sessionId !== account.sessionId || posterTicket.phoneId !== phone.id || Date.now() - posterTicket.at > POSTER_TICKET_MS) {
+      posterTicket = { sessionId: account.sessionId, phoneId: phone.id, ticket: await api.relayTicket(phone.id), at: Date.now() };
+    }
+    const { phoneId, ticket } = posterTicket;
+    return withChannelPosters(list, (id) => relayUrl(api.baseUrl(), phoneId, `poster/${encodeURIComponent(id)}`, account.lanCapability, ticket));
+  } catch {
+    return list;
+  }
+}
+
 async function loadLibrary() {
   const entry = current;
   if (!entry) { picker(); return; }
   if (!videos.length) loading();
   try {
-    videos = await api.catalog(entry.profile.id);
+    videos = await channelPosters(await api.catalog(entry.profile.id), entry.account);
   } catch (e) {
     if (e instanceof ApiError && e.status === 401) { forgetAccount(entry.account.sessionId); stopLive(); current = null; void loadProfiles(); return; }
     errorScreen("Can't load your library", "Check the TV's internet connection and try again.",
@@ -1377,6 +1400,7 @@ function libraryScreen() {
       const c = posterCard({
         id: ep.id, shelf: "episodes", title: showTitle(ep), caption: episodeCaption(ep),
         poster: ep.isPrivate ? privateThumbnail(ep.id) : ep.backdropUrl ?? ep.posterUrl ?? showEntry.poster,
+        fallbackPoster: ep.isPrivate || ep.backdropUrl ? undefined : ep.posterFallbackUrl ?? showEntry.posterFallback,
         progress: progressFraction(ep), landscape: true, badge: episodeBadge(ep), sourceBadge: sourceBadge(ep.sourceKinds), unavailable: ep.unavailable,
         first: i === 0, onFocus: () => { describeEpisode(ep); libraryState = { ...st, focusId: ep.id }; }, onSelect: () => play(ep),
       });
@@ -1428,6 +1452,7 @@ function libraryScreen() {
       grid.appendChild(posterCard({
         id: e.id, shelf: "titles", title: e.title, caption: e.title,
         poster: e.kind === "movie" ? (e.video.isPrivate ? privateThumbnail(e.video.id) : e.video.posterUrl) : e.show.poster,
+        fallbackPoster: e.kind === "movie" ? e.video.posterFallbackUrl : e.show.posterFallback,
         progress: entryProgress(e), inMyList: entryInMyList(e),
         badge: isShow ? (e.show.episodes.length === 1 ? episodeBadge(e.show.episodes[0]) : undefined) ?? `${e.show.episodes.length} EP` : undefined,
         sourceBadge: entrySourceBadge(e), unavailable: entryUnavailable(e), first: false,
@@ -1490,6 +1515,7 @@ function libraryScreen() {
         const c = posterCard({
           id: e.id, shelf: shelf.id, title: e.title, caption: e.title,
           poster: e.kind === "movie" ? (e.video.isPrivate ? privateThumbnail(e.video.id) : e.video.posterUrl) : e.show.poster,
+          fallbackPoster: e.kind === "movie" ? e.video.posterFallbackUrl : e.show.posterFallback,
           progress: entryProgress(e), inMyList: entryInMyList(e),
           badge: isShow ? (e.show.episodes.length === 1 ? episodeBadge(e.show.episodes[0]) : undefined) ?? `${e.show.episodes.length} EP` : undefined,
           sourceBadge: entrySourceBadge(e), unavailable: entryUnavailable(e), first: i === 0,
@@ -1557,6 +1583,8 @@ function installLibraryKeys(rail: HTMLElement, last: () => HTMLElement | null, r
 
 interface CardSpec {
   id: string; shelf: string; title: string; caption?: string; poster?: string; progress: number; landscape?: boolean;
+  /** #245: drawn when `poster` (the phone's copy of a channel photo) can't be loaded. */
+  fallbackPoster?: string;
   badge?: string; sourceBadge?: string; unavailable?: boolean; inMyList?: boolean; first: boolean;
   onFocus: () => void; onSelect: () => void; onLong?: () => void;
 }
@@ -1572,7 +1600,11 @@ function posterCard(spec: CardSpec): HTMLElement {
     const img = document.createElement("img");
     img.src = spec.poster;
     img.alt = "";
-    img.onerror = () => { art.removeChild(img); placeholder(); };
+    let fallback = spec.fallbackPoster;
+    img.onerror = () => {
+      if (fallback) { img.src = fallback; fallback = undefined; return; }
+      art.removeChild(img); placeholder();
+    };
     art.appendChild(img);
   } else placeholder();
   // No source can play it now: the art is dimmed and a red Unavailable badge replaces the source badge.

@@ -361,6 +361,17 @@ class TdlibTelegramApi(private val client: TdlClient = TdlClient.create()) : Tel
         is TdlResult.Failure -> null
     }
 
+    override suspend fun messagePhoto(chatId: Long, messageId: Long): ByteArray? {
+        val message = (client.getMessage(chatId, messageId) as? TdlResult.Success)?.result ?: return null
+        val photo = (message.content as? MessagePhoto)?.photo ?: return null
+        // The largest size that is still a poster, not a full-resolution original.
+        val size = photo.sizes.filter { it.width <= POSTER_MAX_WIDTH }.maxByOrNull { it.width }
+            ?: photo.sizes.minByOrNull { it.width } ?: return null
+        val file = (client.downloadFile(size.photo.id, DOWNLOAD_PRIORITY, 0, 0, true) as? TdlResult.Success)?.result ?: return null
+        if (!file.local.isDownloadingCompleted) return null
+        return runCatching { java.io.File(file.local.path).readBytes() }.getOrNull()
+    }
+
     override suspend fun deleteMessages(chatId: Long, messageIds: LongArray) {
         client.deleteMessages(chatId, messageIds, true).ok()
     }
@@ -473,11 +484,12 @@ class TdlibTelegramApi(private val client: TdlClient = TdlClient.create()) : Tel
             is MessageAnimation -> content.caption.text
             else -> ""
         }
-        return TgMessage(chatId, messageId, video, text)
+        return TgMessage(chatId, messageId, video, text, photo = content is MessagePhoto)
     }
 
     private companion object {
         const val DOWNLOAD_PRIORITY = 32
+        const val POSTER_MAX_WIDTH = 1280
         const val UPLOAD_LIMIT = 2000L * 1024 * 1024
         const val PREMIUM_UPLOAD_LIMIT = 4000L * 1024 * 1024
         const val CLOSE_TIMEOUT_MS = 10_000L

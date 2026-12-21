@@ -22,6 +22,8 @@ data class TgTmdbHint(
     val season: Int? = null,
     val episode: Int? = null,
     val card: TgCard? = null,
+    /** #245: the library channel message whose photo is the title's poster (a photo post with the reference). */
+    val posterMessageId: Long? = null,
 )
 
 /**
@@ -120,6 +122,7 @@ object ChannelHints {
         message.video?.file?.uniqueId?.takeIf { it.isNotEmpty() }?.let { ids += it }
         mention.findAll(text).map { it.groupValues[1] }.filter { it in known }.forEach { ids += it }
         val card = card(text)
-        return ids.map { TgTmdbHint(it, ref.type, ref.id, ref.season, ref.episode, card) }
+        val poster = message.messageId.takeIf { message.photo }
+        return ids.map { TgTmdbHint(it, ref.type, ref.id, ref.season, ref.episode, card, poster) }
     }
 }

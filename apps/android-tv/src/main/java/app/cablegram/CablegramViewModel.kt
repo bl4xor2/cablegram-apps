@@ -145,6 +145,21 @@ class CablegramViewModel @JvmOverloads constructor(
     val telegram = TvTelegram(application, api, onLibraryChanged = { refreshLibrary() },
         resources = { runCatching { uiResources() }.getOrElse { application.resources } })
 
+    /** #245: library channel photos used as posters, loaded through this TV's own Telegram (see [ChannelPosterCache]). */
+    private val channelPosters = app.cablegram.data.ChannelPosterCache(
+        dir = java.io.File(application.cacheDir, "channel-posters"),
+        scope = viewModelScope,
+        load = { telegram.channelPosterPhoto(it) },
+        onLoaded = { itemId, uri -> viewModelScope.launch { showChannelPoster(itemId, uri) } },
+    ).also { cache -> api.channelPoster = cache::posterUri }
+
+    /** A photo that finished loading replaces that title's poster at once; an unchanged catalog (304) is not rebuilt. */
+    private fun showChannelPoster(itemId: String, uri: String) {
+        if (cachedVideos.none { it.id == itemId }) return
+        cachedVideos = cachedVideos.map { if (it.id == itemId && !it.isPrivate) it.copy(posterUrl = uri) else it }
+        libraryVideos = libraryVideos.map { if (it.id == itemId && !it.isPrivate) it.copy(posterUrl = uri) else it }
+    }
+
     val serverUrl: String get() = authStore.serverUrl
     val usesDefaultServer: Boolean get() = authStore.usesDefaultServer
     var serverCapabilities by mutableStateOf<app.cablegram.data.ServerCapabilities?>(null)
@@ -2361,6 +2376,7 @@ class CablegramViewModel @JvmOverloads constructor(
     /** No account is left on this TV: drop every account's local data (CAB-37). */
     private fun forgetAllAccountData() {
         progressQueue.clearAll()
+        channelPosters.clear()
         commandJournal.forgetAll()
     }
 
