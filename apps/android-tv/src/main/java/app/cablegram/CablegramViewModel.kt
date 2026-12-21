@@ -245,6 +245,8 @@ class CablegramViewModel @JvmOverloads constructor(
     private var releaseJob: Job? = null
     private var readyPlayer: Pair<String, ScreenState.Player>? = null
     private var lastPlayerPosition: Pair<String, Int>? = null
+    /** The player's last report with its duration, to show the new resume point when the player closes (#254). */
+    private var lastPlayerReport: Triple<String, Int, Int?>? = null
     data class OpeningSignature(val id: String, val url: String)
     var openingSignature by mutableStateOf<OpeningSignature?>(null)
         private set
@@ -1413,6 +1415,11 @@ class CablegramViewModel @JvmOverloads constructor(
         playerCommands.snapshot().filter { it.id != stoppingId }
             .forEach { finishCommand(it.id, "player_closed") }
         playerCommands.clear()
+        val closing = (screen as? ScreenState.Player)?.video?.id
+        lastPlayerReport?.takeIf { it.first == closing }?.let { (videoId, position, duration) ->
+            cachedVideos = cachedVideos.withStoppedAt(videoId, position, duration)
+        }
+        lastPlayerReport = null
         libraryVideos = cachedVideos
         screen = ScreenState.Library
         if (!isDemoMode) startLibrarySync()
@@ -1426,6 +1433,7 @@ class CablegramViewModel @JvmOverloads constructor(
 
     fun reportPlaybackState(videoId: String, positionSeconds: Int, durationSeconds: Int?, isPlaying: Boolean, volume: Int, muted: Boolean, engine: String? = null) {
         lastPlayerPosition = videoId to positionSeconds
+        lastPlayerReport = Triple(videoId, positionSeconds, durationSeconds)
         castApp?.mediaSession?.progress(positionSeconds * 1000L, isPlaying)
         playingVideo(videoId)?.let { video ->
             if (isPlaying) playbackReporter.playing(video.id, video.originIdentity, positionSeconds * 1000L, volume.takeIf { !muted })
