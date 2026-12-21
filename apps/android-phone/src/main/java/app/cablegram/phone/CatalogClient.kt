@@ -572,6 +572,7 @@ class CatalogClient(
                             card.overview?.let { put("overview", it) }
                         })
                     }
+                    hint.posterMessageId?.let { put("poster_message_id", it) }
                 }
             }))
         })

@@ -9,8 +9,8 @@ import Testing
     static let allowed: Set<String> = [
         // Sign-in and sign-out.
         "start", "requestQrLogin", "setPhoneNumber", "resendCode", "checkCode", "checkPassword", "confirmQrLogin", "logOut", "close", "me",
-        // The library channel only: find or create it, set its logo, list its videos, delete its messages.
-        "chat", "findChatByTitle", "createChannel", "setChannelPhoto", "videos", "message", "deleteMessages",
+        // The library channel only: find or create it, set its logo, list its videos, read a post's photo, delete its messages.
+        "chat", "findChatByTitle", "createChannel", "setChannelPhoto", "videos", "message", "messagePhoto", "deleteMessages",
         // Save to Telegram (T011): the only call that sends anything.
         "uploadVideo", "uploadLimitBytes",
         // Optional fixed Cablegram channels: only joined after the owner taps Save.

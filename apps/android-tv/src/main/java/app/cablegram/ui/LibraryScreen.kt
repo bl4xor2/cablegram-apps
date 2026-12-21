@@ -1030,7 +1030,7 @@ private fun TitlesGrid(
                     val rowIndex = if (index % columns == 0) 0 else 1
                     when (entry) {
                         is MovieEntry -> PosterCard(
-                            title = entry.title, caption = entry.title, poster = entry.video.posterModel(), progress = entry.progress,
+                            title = entry.title, caption = entry.title, poster = entry.video.posterModel(), fallbackPoster = entry.video.posterFallbackModel(), progress = entry.progress,
                             preparing = entry.video.tier == "ingesting", prepareProgress = entry.video.ingestProgress, inMyList = entry.inMyList,
                             sourceBadge = sourceBadge(entry.video.sourceKinds), unavailable = entry.video.unavailable, requestFocus = entry.id == focusId, menuFocus = menuFocus, rowIndex = rowIndex,
                             onFocused = { onFocused(entry) }, onClick = { onPlay(entry.video) }, onLongClick = { onToggleMyList(entry) },
@@ -1104,6 +1104,7 @@ private fun LabeledPosterRow(
                         title = entry.title,
                         caption = entry.title,
                         poster = entry.video.posterModel(),
+                        fallbackPoster = entry.video.posterFallbackModel(),
                         progress = entry.progress,
                         preparing = entry.video.tier == "ingesting",
                         prepareProgress = entry.video.ingestProgress,
@@ -1216,6 +1217,8 @@ private fun PosterCard(
     caption: String?,
     /** A URL, or a drawable for a private title's stand-in. */
     poster: Any?,
+    /** #245: drawn when [poster] can't be loaded. */
+    fallbackPoster: Any? = null,
     progress: Float,
     preparing: Boolean,
     prepareProgress: Int? = null,
@@ -1236,6 +1239,7 @@ private fun PosterCard(
     val ui = androidx.compose.ui.platform.LocalContext.current.resources
     var focused by remember { mutableStateOf(false) }
     var imageFailed by remember(poster) { mutableStateOf(false) }
+    var useFallback by remember(poster) { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(requestFocus) {
         if (!requestFocus) return@LaunchedEffect
@@ -1292,11 +1296,11 @@ private fun PosterCard(
         ) {
             when {
                 poster != null && !imageFailed -> AsyncImage(
-                    model = poster,
+                    model = if (useFallback) fallbackPoster else poster,
                     contentDescription = ui.getString(R.string.ui_poster_9ca171, title),
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
-                    onError = { imageFailed = true },
+                    onError = { if (!useFallback && fallbackPoster != null) useFallback = true else imageFailed = true },
                 )
                 else -> PlaceholderArt(title, landscape)
             }

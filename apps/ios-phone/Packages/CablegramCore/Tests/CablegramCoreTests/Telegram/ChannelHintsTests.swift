@@ -71,4 +71,10 @@ import Testing
         let card = ChannelHints.card("Heat (1995)\nDirector: Michael Mann\nRuntime: 2h 50m\nGenres: Crime, Drama\nhttps://x.y/z\nA heist.")
         #expect(card == TgCard(title: "Heat", year: 1995, genres: ["Crime", "Drama"], runtimeMinutes: nil, overview: "A heist."))
     }
+
+    @Test func aPhotoPostIsThePoster() {
+        let photo = TgMessage(chatId: chat, messageId: 77, text: "#movie_603 #AgAD1BIAAnLgWFM", photo: true)
+        #expect(ChannelHints.from(photo, known: ["AgAD1BIAAnLgWFM"]).map(\.posterMessageId) == [77])
+        #expect(ChannelHints.from(note("#movie_603 #AgAD1BIAAnLgWFM"), known: ["AgAD1BIAAnLgWFM"]).map(\.posterMessageId) == [nil])
+    }
 }

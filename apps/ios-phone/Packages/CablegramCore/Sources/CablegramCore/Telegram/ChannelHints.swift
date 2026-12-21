@@ -23,8 +23,11 @@ public struct TgTmdbHint: Sendable, Equatable {
     public var season: Int?
     public var episode: Int?
     public var card: TgCard?
-    public init(uniqueId: String, tmdbType: String, tmdbId: Int, season: Int? = nil, episode: Int? = nil, card: TgCard? = nil) {
+    /// #245: the reference is a photo post, whose photo is the title's poster.
+    public var posterMessageId: Int64?
+    public init(uniqueId: String, tmdbType: String, tmdbId: Int, season: Int? = nil, episode: Int? = nil, card: TgCard? = nil, posterMessageId: Int64? = nil) {
         self.uniqueId = uniqueId; self.tmdbType = tmdbType; self.tmdbId = tmdbId; self.season = season; self.episode = episode; self.card = card
+        self.posterMessageId = posterMessageId
     }
 }
 
@@ -118,6 +121,7 @@ public enum ChannelHints {
             if let range = Range(match.range(at: 1), in: text) { let id = String(text[range]); if known.contains(id), !ids.contains(id) { ids.append(id) } }
         }
         let card = card(text)
-        return ids.map { TgTmdbHint(uniqueId: $0, tmdbType: ref.type, tmdbId: ref.id, season: ref.season, episode: ref.episode, card: card) }
+        return ids.map { TgTmdbHint(uniqueId: $0, tmdbType: ref.type, tmdbId: ref.id, season: ref.season, episode: ref.episode, card: card,
+                                     posterMessageId: message.photo ? message.messageId : nil) }
     }
 }

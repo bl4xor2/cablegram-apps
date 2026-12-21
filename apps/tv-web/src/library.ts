@@ -101,7 +101,7 @@ export function sourceBadge(kinds: string[]): string | undefined {
   return names.join(" · ") || undefined;
 }
 
-export interface Show { id: string; title: string; episodes: Title[]; poster?: string; addedAt: string }
+export interface Show { id: string; title: string; episodes: Title[]; poster?: string; posterFallback?: string; addedAt: string }
 
 export type Entry =
   | { kind: "movie"; id: string; title: string; video: Title }
@@ -113,11 +113,13 @@ function makeShow(id: string, episodes: Title[]): Show {
   const sorted = episodes.slice().sort((a, b) =>
     (a.season ?? Infinity) - (b.season ?? Infinity) || (a.episode ?? Infinity) - (b.episode ?? Infinity) ||
     (a.addedAt < b.addedAt ? -1 : a.addedAt > b.addedAt ? 1 : 0));
-  const posterUrl = sorted.map((e) => e.posterUrl).filter(Boolean)[0];
+  const withPoster = sorted.find((e) => !!e.posterUrl);
+  const posterUrl = withPoster?.posterUrl;
   const priv = sorted.some((e) => e.isPrivate);
   return {
     id, episodes: sorted, title: showTitle(sorted[0]),
     poster: posterUrl ?? (priv ? privateThumbnail(id) : undefined),
+    posterFallback: withPoster?.posterFallbackUrl,
     addedAt: sorted.map((e) => e.addedAt).reduce(max, ""),
   };
 }

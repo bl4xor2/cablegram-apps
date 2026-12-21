@@ -16,8 +16,8 @@ class TelegramApiSurfaceTest {
     private val allowed = setOf(
         // Sign-in and sign-out.
         "start", "requestQrLogin", "setPhoneNumber", "resendCode", "checkCode", "checkPassword", "confirmQrLogin", "logOut", "close", "me",
-        // The library channel only: find or create it, set its logo, list its videos, delete its messages.
-        "chat", "findChatByTitle", "createChannel", "setChannelPhoto", "videos", "message", "deleteMessages",
+        // The library channel only: find or create it, set its logo, list its videos, read a post's photo, delete its messages.
+        "chat", "findChatByTitle", "createChannel", "setChannelPhoto", "videos", "message", "messagePhoto", "deleteMessages",
         // Save to Telegram (T011): the only call that sends anything. It sends one video the owner chose,
         // into the library channel, and nothing else; uploadLimitBytes only reads the account's size limit.
         "uploadVideo", "uploadLimitBytes",

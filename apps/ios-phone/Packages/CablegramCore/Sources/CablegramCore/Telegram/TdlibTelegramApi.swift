@@ -463,6 +463,18 @@ public final class TdlibTelegramApi: TelegramApi, @unchecked Sendable {
         (try? await call("getMessage", ["chat_id": chatId, "message_id": messageId])).map(Self.message)
     }
 
+    /// #245: the largest size of a photo message no wider than `posterMaxWidth` (else its smallest), downloaded and read.
+    public func messagePhoto(chatId: Int64, messageId: Int64) async -> Data? {
+        guard let message = try? await call("getMessage", ["chat_id": chatId, "message_id": messageId]),
+              let content = message.object("content"), content.type == "messagePhoto" else { return nil }
+        let sizes = content.object("photo")?.objects("sizes") ?? []
+        let fitting = sizes.filter { $0.int("width") <= Self.posterMaxWidth }.max { $0.int("width") < $1.int("width") }
+        guard let size = fitting ?? sizes.min(by: { $0.int("width") < $1.int("width") }), let photo = size.object("photo") else { return nil }
+        guard let file = try? await call("downloadFile", ["file_id": photo.int("id"), "priority": Self.downloadPriority, "offset": 0, "limit": 0, "synchronous": true]),
+              let local = file.object("local"), local.bool("is_downloading_completed") else { return nil }
+        return FileManager.default.contents(atPath: local.string("path"))
+    }
+
     public func deleteMessages(chatId: Int64, messageIds: [Int64]) async throws { try await call("deleteMessages", ["chat_id": chatId, "message_ids": messageIds, "revoke": true]) }
 
     public func uploadLimitBytes() async throws -> Int64 { try await call("getMe").bool("is_premium") ? Self.premiumUploadLimit : Self.uploadLimit }
@@ -550,6 +562,7 @@ public final class TdlibTelegramApi: TelegramApi, @unchecked Sendable {
     // MARK: Mapping
 
     static let downloadPriority = 32
+    static let posterMaxWidth = 1280
     static let uploadLimit: Int64 = 2000 * 1024 * 1024
     static let premiumUploadLimit: Int64 = 4000 * 1024 * 1024
 
@@ -618,7 +631,7 @@ public final class TdlibTelegramApi: TelegramApi, @unchecked Sendable {
         case "messageVideo", "messageDocument", "messagePhoto", "messageAnimation": text = content.object("caption")?.string("text") ?? ""
         default: text = ""
         }
-        return TgMessage(chatId: chatId, messageId: messageId, video: video, text: text)
+        return TgMessage(chatId: chatId, messageId: messageId, video: video, text: text, photo: content.type == "messagePhoto")
     }
 }
 

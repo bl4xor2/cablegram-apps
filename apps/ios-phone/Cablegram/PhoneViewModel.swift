@@ -353,6 +353,7 @@ final class PhoneViewModel {
             syncAgain = false
             await ensurePhoneDevice()
             var sync = LibrarySync(store: store, client: catalog(), token: token, phoneDeviceId: pairing.phoneDeviceId, sources: AppSources(store: store, bookmarks: bookmarks))
+            sync.channelPhoto = telegram.channelPhotoLoader()
             sync.progress = { [weak self] title, fraction in Task { @MainActor in self?.prepareStep = title.map { L("ui_syncing_6c2de6", $0) }; self?.prepareProgress = fraction } }
             do {
                 try await sync.run()

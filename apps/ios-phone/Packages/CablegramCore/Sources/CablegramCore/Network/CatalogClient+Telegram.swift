@@ -137,6 +137,7 @@ extension CatalogClient {
                 if let overview = card.overview { details["overview"] = overview }
                 entry["card"] = details
             }
+            if let poster = hint.posterMessageId { entry["poster_message_id"] = poster }
             return entry
         }
         let reply = await send("POST", "/api/catalog/sources/telegram/hints", token: token, json: ["hints": list])

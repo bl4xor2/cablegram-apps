@@ -80,6 +80,7 @@ class FakeTelegramApi : TelegramApi {
         return videoPages[fromMessageId] ?: TgVideoPage(emptyList(), 0)
     }
     override suspend fun message(chatId: Long, messageId: Long): TgMessage? = null
+    override suspend fun messagePhoto(chatId: Long, messageId: Long): ByteArray? = null
     var uploadLimit = 2000L * 1024 * 1024
     /** What the next [uploadVideo] returns; null makes it fail like a Telegram error. */
     var uploadResult: TgVideo? = null

@@ -2280,6 +2280,8 @@ class PhoneViewModel(application: Application, private val savedState: SavedStat
                     store.markTelegramPrompted(item.id)
                     // Matching is available from item details; sync never interrupts browsing.
                 }
+                // #245: a library channel post's photo is the poster; the catalog poster below only fills in the rest.
+                loadChannelPosters()
                 // Restored titles carry only the catalog poster URL; the library draws local files.
                 store.list().filter { it.posterPath == null && it.posterUrl?.startsWith("https://") == true }.forEach { item ->
                     client.downloadBytes(item.posterUrl!!)?.let { bytes ->
@@ -2693,6 +2695,24 @@ class PhoneViewModel(application: Application, private val savedState: SavedStat
     /** Optional editing never blocks import or playback. */
     fun findDetailsAndArtwork(item: LibraryItem) {
         artworkEditor.open(item)
+    }
+
+    /**
+     * #245: Telegram titles whose library channel post holds a photo get it as their poster, loaded through this phone's
+     * Telegram. Only when the post changed since it was last drawn; a cover chosen by hand stays.
+     */
+    private suspend fun loadChannelPosters() {
+        val chatId = telegramLink?.takeIf { it.linked }?.chatId ?: return
+        val session = PhoneTelegram.existing() ?: return
+        if (session.state.value !is app.cablegram.telegram.TelegramState.Ready) return
+        store.list()
+            .filter { it.sourceKind == "telegram" && it.channelPosterMessageId != null && it.channelPosterShown != it.channelPosterMessageId }
+            .filter(::catalogMayReplaceArtwork)
+            .forEach { item ->
+                val messageId = item.channelPosterMessageId ?: return@forEach
+                val bytes = runCatching { session.api.messagePhoto(chatId, messageId) }.getOrNull() ?: return@forEach
+                withContext(Dispatchers.IO) { store.writeChannelPoster(item.id, messageId, bytes) }
+            }
     }
 
     /**
