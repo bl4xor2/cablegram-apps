@@ -1400,6 +1400,7 @@ function libraryScreen() {
       const c = posterCard({
         id: ep.id, shelf: "episodes", title: showTitle(ep), caption: episodeCaption(ep),
         poster: ep.isPrivate ? privateThumbnail(ep.id) : ep.backdropUrl ?? ep.posterUrl ?? showEntry.poster,
+        fallbackPoster: ep.isPrivate || ep.backdropUrl ? undefined : ep.posterFallbackUrl ?? showEntry.posterFallback,
         progress: progressFraction(ep), landscape: true, badge: episodeBadge(ep), sourceBadge: sourceBadge(ep.sourceKinds), unavailable: ep.unavailable,
         first: i === 0, onFocus: () => { describeEpisode(ep); libraryState = { ...st, focusId: ep.id }; }, onSelect: () => play(ep),
       });

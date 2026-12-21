@@ -1036,7 +1036,7 @@ private fun TitlesGrid(
                             onFocused = { onFocused(entry) }, onClick = { onPlay(entry.video) }, onLongClick = { onToggleMyList(entry) },
                         )
                         is ShowEntry -> PosterCard(
-                            title = entry.title, caption = entry.title, poster = entry.show.poster, progress = entry.progress,
+                            title = entry.title, caption = entry.title, poster = entry.show.poster, fallbackPoster = entry.show.posterFallback, progress = entry.progress,
                             preparing = false, prepareProgress = null, inMyList = entry.inMyList,
                             badge = entry.show.episodes.singleOrNull()?.episodeBadge() ?: "${entry.show.episodes.size} EP",
                             sourceBadge = sourceBadge(entry.show.episodes.flatMap { it.sourceKinds }.toSet()), unavailable = entry.show.episodes.all { it.unavailable },
@@ -1121,6 +1121,7 @@ private fun LabeledPosterRow(
                         title = entry.title,
                         caption = entry.title,
                         poster = entry.show.poster,
+                        fallbackPoster = entry.show.posterFallback,
                         progress = entry.progress,
                         preparing = false,
                         prepareProgress = null,
@@ -1190,6 +1191,7 @@ private fun EpisodeRow(
                 title = item.showTitle(),
                 caption = item.episodeCaption(),
                 poster = if (item.isPrivate) privateThumbnail(item.id) else item.backdropUrl ?: item.posterUrl ?: show.poster,
+                fallbackPoster = if (item.isPrivate || item.backdropUrl != null) null else item.posterFallbackModel() ?: show.posterFallback,
                 progress = item.progressFraction(),
                 preparing = item.tier == "ingesting",
                 prepareProgress = item.ingestProgress,
@@ -1610,9 +1612,12 @@ private data class ShowEntry(val show: TvShow) : LibraryEntry {
 
 private data class TvShow(val id: String, val episodes: List<Video>) {
     val title: String = episodes.first().showTitle()
-    val posterUrl: String? = episodes.firstNotNullOfOrNull { it.posterUrl }
+    private val withPoster: Video? = episodes.firstOrNull { !it.posterUrl.isNullOrBlank() }
+    val posterUrl: String? = withPoster?.posterUrl
     /** The show's card: an episode's poster, else the private stand-in when an episode is private. */
     val poster: Any? = posterUrl ?: episodes.firstOrNull { it.isPrivate }?.let { privateThumbnail(id) }
+    /** #245: that episode's fallback, when its poster (a channel photo on the phone) can't be loaded. */
+    val posterFallback: Any? = withPoster?.posterFallbackModel()
     val addedAt: String = episodes.maxOf { it.addedAtTimestamp }
     fun heroEpisode(): Video = episodes.maxBy { it.resumePositionSeconds ?: 0 }
 
