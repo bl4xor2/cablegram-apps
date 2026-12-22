@@ -1,7 +1,7 @@
 name: TV web
-# Publishes apps/tv-web to Cloudflare (tv.cablegram.app, Workers static assets) from a tagged commit and attaches the webOS wrapper
-# package to a GitHub release. Tag it `tv-v1.0.0`; the Android releases use `v*` tags and the web remote `web-v*`, neither is affected.
+
 on:
+  workflow_dispatch:
   push:
     tags: ["tv-v*"]
 
@@ -32,19 +32,20 @@ jobs:
           VITE_TG_DIRECT: "1"
         run: npm run build
       - name: Package the webOS wrapper
-        # The wrapper only redirects to tv.cablegram.app, so it changes when platforms/webos-hosted does, not with every app release.
         working-directory: apps/tv-web
         run: |
-          # The package carries the licence and notices, like every other build of the apps.
           mkdir -p platforms/webos-hosted/legal
           cp ../../LICENSE ../../NOTICE platforms/webos-hosted/legal/
           npx --yes -p @webos-tools/cli ares-package platforms/webos-hosted -o build
-      - name: Attach it to a release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" apps/tv-web/build/*.ipk --latest=false --title "TV web ${GITHUB_REF_NAME#tv-v}" --notes "Hosted at https://tv.cablegram.app. Install the .ipk on an LG TV in Developer Mode; it opens the hosted app."
       - name: Upload webOS IPK
         uses: actions/upload-artifact@v4
         with:
           name: cablegram-tv-webos
           path: apps/tv-web/**/*.ipk
+      - name: Attach it to a release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" apps/tv-web/build/*.ipk --latest=false --title "TV web ${GITHUB_REF_NAME#tv-v}" --notes "Hosted at https://tv.cablegram.app." || \
+          gh release upload "$GITHUB_REF_NAME" apps/tv-web/build/*.ipk --clobber
