@@ -31,15 +31,6 @@ jobs:
         env:
           VITE_TG_DIRECT: "1"
         run: npm run build
-      - name: Publish with Wrangler
-        uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          workingDirectory: apps/tv-web
-          # The action installs Wrangler 3.90 by default, which cannot deploy an assets-only Worker (no `main`).
-          wranglerVersion: "4"
-          command: deploy
       - name: Package the webOS wrapper
         # The wrapper only redirects to tv.cablegram.app, so it changes when platforms/webos-hosted does, not with every app release.
         working-directory: apps/tv-web
@@ -52,3 +43,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" apps/tv-web/build/*.ipk --latest=false --title "TV web ${GITHUB_REF_NAME#tv-v}" --notes "Hosted at https://tv.cablegram.app. Install the .ipk on an LG TV in Developer Mode; it opens the hosted app."
+      - name: Upload webOS IPK
+        uses: actions/upload-artifact@v4
+        with:
+          name: cablegram-tv-webos
+          path: apps/tv-web/**/*.ipk
